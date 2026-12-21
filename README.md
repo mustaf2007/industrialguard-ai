@@ -41,7 +41,7 @@ The risk bands are interface categories, not calibrated operational thresholds.
 - `app.py` — Streamlit application source.
 - `requirements.txt` — Python dependencies.
 - `artifacts/` — trained model files and feature preprocessing assets (required for deployment).
-- `IndustrialGuard_AI.html` — standalone notebook report, to be added to the repository.
+- `IndustrialGuard_AI.html` — standalone executed notebook report.
 
 ## Required model artifacts
 
@@ -55,7 +55,7 @@ artifacts/
 └── industrialguard_autoencoder.keras   # optional for anomaly detection
 ```
 
-The first three files are required for the dashboard. The autoencoder file enables the anomaly-detection section. The test-predictions CSV is a supporting research output and is not required by the app.
+The first three files are required for the dashboard. The autoencoder file enables the anomaly-detection section. `test_predictions.csv` is a supporting research output and is not required by the app.
 
 ## Export artifacts from Google Colab
 
@@ -84,7 +84,7 @@ with zipfile.ZipFile("/content/industrialguard_artifacts.zip", "w", zipfile.ZIP_
 files.download("/content/industrialguard_artifacts.zip")
 ```
 
-Extract the ZIP and add its `artifacts/` directory to the repository. Keep filenames unchanged. The repository's `.gitignore` is configured to allow the model artifacts while excluding raw data and credentials.
+The trained artifacts are already stored in the repository's `artifacts/` directory. Keep filenames unchanged when replacing or retraining models. The repository's `.gitignore` is configured to allow the model artifacts while excluding raw data and credentials.
 
 ## Deploy on Streamlit Community Cloud
 
