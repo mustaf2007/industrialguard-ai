@@ -5,5 +5,7 @@ __pycache__/
 *.py[cod]
 .env
 .DS_Store
-artifacts/
+
+# Keep trained model artifacts in the repository for Streamlit deployment.
+# Do not commit raw datasets or private credentials.
 data/
