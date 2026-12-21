@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-import tensorflow as tf
+import tensorflow as tf\n
 
 st.set_page_config(page_title="IndustrialGuard AI", page_icon="🏭", layout="wide")
 REPOSITORY_DIR = Path(__file__).parent
@@ -160,6 +160,74 @@ if autoencoder is not None:
         st.warning(f"Autoencoder analysis was skipped because it failed: {exc}")
 else:
     st.info("Optional autoencoder artifact not found. Failure-risk classification remains available.")
+
+# Show supervised evaluation only when the uploaded file includes ground-truth labels.
+label_col = next((c for c in ["actual_failure", "Machine failure", "machine_failure"] if c in df.columns), None)
+if label_col is not None:
+    from sklearn.metrics import (
+        average_precision_score, classification_report, confusion_matrix,
+        precision_recall_curve, roc_auc_score, roc_curve
+    )
+
+    labels = pd.to_numeric(df[label_col], errors="coerce")
+    valid = labels.notna() & labels.isin([0, 1])
+    y_true = labels[valid].astype(int).to_numpy()
+    y_score = probabilities[valid.to_numpy()]
+    if len(y_true) and len(np.unique(y_true)) == 2:
+        y_pred = (y_score >= 0.5).astype(int)
+        tn, fp, fn, tp = confusion_matrix(y_true, y_pred, labels=[0, 1]).ravel()
+        st.subheader("Model performance & validation")
+        st.caption(
+            f"Evaluation uses {len(y_true):,} rows with observed binary labels and a "
+            "0.50 classification threshold. Metrics describe this labelled dataset, "
+            "not guaranteed performance on new industrial assets."
+        )
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("ROC-AUC", f"{roc_auc_score(y_true, y_score):.3f}")
+        m2.metric("Average precision", f"{average_precision_score(y_true, y_score):.3f}")
+        m3.metric("Failure precision", f"{tp / (tp + fp):.1%}" if tp + fp else "N/A")
+        m4.metric("Failure recall", f"{tp / (tp + fn):.1%}" if tp + fn else "N/A")
+
+        e1, e2 = st.columns(2)
+        with e1:
+            cm = pd.DataFrame(
+                [[tn, fp], [fn, tp]],
+                index=["Actual: no failure", "Actual: failure"],
+                columns=["Predicted: no failure", "Predicted: failure"]
+            )
+            st.plotly_chart(px.imshow(
+                cm, text_auto=True, aspect="auto", color_continuous_scale="Blues",
+                title="Confusion matrix (threshold = 0.50)"
+            ), use_container_width=True)
+        with e2:
+            fpr, tpr, _ = roc_curve(y_true, y_score)
+            roc_df = pd.DataFrame({"False positive rate": fpr, "True positive rate": tpr})
+            st.plotly_chart(px.line(
+                roc_df, x="False positive rate", y="True positive rate",
+                title="ROC curve"
+            ), use_container_width=True)
+
+        precision, recall, _ = precision_recall_curve(y_true, y_score)
+        pr_df = pd.DataFrame({"Recall": recall, "Precision": precision})
+        st.plotly_chart(px.line(
+            pr_df, x="Recall", y="Precision", title="Precision–recall curve"
+        ), use_container_width=True)
+
+        st.markdown("**Operational error profile at the 0.50 threshold**")
+        q1, q2, q3, q4 = st.columns(4)
+        q1.metric("True positives", f"{tp:,}")
+        q2.metric("False alarms", f"{fp:,}")
+        q3.metric("Missed failures", f"{fn:,}")
+        q4.metric("True negatives", f"{tn:,}")
+        with st.expander("Detailed classification report"):
+            report = classification_report(
+                y_true, y_pred, labels=[0, 1],
+                target_names=["No failure", "Failure"], output_dict=True,
+                zero_division=0
+            )
+            st.dataframe(pd.DataFrame(report).T.round(3), use_container_width=True)
+    else:
+        st.info("Ground-truth labels were found, but both classes (0 and 1) are required for ROC-AUC and precision–recall evaluation.")
 
 st.subheader("Highest predicted-risk observations")
 st.dataframe(out.sort_values("failure_probability", ascending=False).head(50),
