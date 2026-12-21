@@ -26,14 +26,17 @@ The autoencoder was trained on non-failure training observations. With a reconst
 ## Application features
 
 The Streamlit dashboard supports:
-- CSV upload and input-schema validation.
-- MLP-based failure probability estimates.
-- Illustrative low, medium and high risk bands.
-- Failure-risk distribution and risk-band summaries.
-- Optional autoencoder reconstruction-error analysis.
-- Anomaly flags and downloadable prediction results.
+- CSV upload with validation for raw AI4I sensor files and preprocessed model-feature files.
+- MLP-based failure probability estimates and an adjustable exploratory classification threshold.
+- Four selectable interface themes: Midnight, Industrial Green, Light and Ocean Blue.
+- Equipment-risk overview with probability distribution and illustrative risk-band charts.
+- Optional autoencoder reconstruction-error analysis, anomaly flags and threshold visualization.
+- Label-aware model validation with ROC-AUC, average precision, precision, recall, F1, confusion matrix and ROC curve.
+- Exploratory threshold comparison showing precision, recall, F1, false alarms and missed failures.
+- Ranked high-risk observations and downloadable prediction results.
+- Methodology, dataset and limitations documentation inside the application.
 
-The risk bands are interface categories, not calibrated operational thresholds.
+The risk bands are interface categories, not calibrated operational thresholds. The classification threshold control affects the binary evaluation and predicted-failure flag; it does not change the fixed illustrative risk-band definitions.
 
 ## Repository contents
 
