@@ -1,90 +1,153 @@
 import json
-import numpy as np
-import pandas as pd
-import streamlit as st
-import plotly.express as px
-import tensorflow as tf
-import joblib
 from pathlib import Path
 
+import joblib
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+import tensorflow as tf
+
 st.set_page_config(page_title="IndustrialGuard AI", page_icon="🏭", layout="wide")
+ARTIFACT_DIR = Path(__file__).parent / "artifacts"
+MODEL_PATH = ARTIFACT_DIR / "industrialguard_mlp.keras"
+SCALER_PATH = ARTIFACT_DIR / "feature_scaler.joblib"
+COLUMNS_PATH = ARTIFACT_DIR / "feature_columns.json"
+AUTOENCODER_PATH = ARTIFACT_DIR / "industrialguard_autoencoder.keras"
+ANOMALY_THRESHOLD = 0.0654196651
+
+REQUIRED_COLUMNS = ["Type", "Air temperature [K]", "Process temperature [K]",
+                    "Rotational speed [rpm]", "Torque [Nm]", "Tool wear [min]"]
+DROP_COLUMNS = ["UDI", "Product ID", "Machine failure", "TWF", "HDF", "PWF", "OSF", "RNF"]
+
 st.title("🏭 IndustrialGuard AI")
-st.caption("Predictive maintenance research prototype | UCI AI4I 2020 benchmark")
-
+st.caption("Deep-learning predictive maintenance and equipment-health intelligence")
 st.warning(
-    "Research demonstration only. The AI4I dataset is synthetic and this application "
-    "is not validated for real industrial assets or safety-critical decisions."
+    "Research prototype only. The UCI AI4I 2020 benchmark is synthetic. "
+    "Predictions are not validated for real assets and must not guide safety-critical decisions."
 )
 
-artifact_dir = Path("artifacts")
-model_path = artifact_dir / "industrialguard_mlp.keras"
-scaler_path = artifact_dir / "feature_scaler.joblib"
-columns_path = artifact_dir / "feature_columns.json"
-
-if not all(p.exists() for p in [model_path, scaler_path, columns_path]):
-    st.info(
-        "Train the models by running IndustrialGuard_AI.ipynb first. "
-        "The notebook saves the required model, scaler and feature schema in ./artifacts/."
-    )
+missing_artifacts = [p.name for p in [MODEL_PATH, SCALER_PATH, COLUMNS_PATH] if not p.exists()]
+if missing_artifacts:
+    st.error("Required model artifacts are missing: " + ", ".join(missing_artifacts))
+    st.markdown("Add the trained files to the repository's artifacts/ directory, then restart the app.")
     st.stop()
 
-model = tf.keras.models.load_model(model_path)
-scaler = joblib.load(scaler_path)
-feature_columns = json.loads(columns_path.read_text())
+@st.cache_resource
+def load_assets():
+    model = tf.keras.models.load_model(MODEL_PATH, compile=False)
+    scaler = joblib.load(SCALER_PATH)
+    columns = json.loads(COLUMNS_PATH.read_text(encoding="utf-8"))
+    autoencoder = tf.keras.models.load_model(AUTOENCODER_PATH, compile=False) if AUTOENCODER_PATH.exists() else None
+    return model, scaler, columns, autoencoder
 
-uploaded = st.file_uploader("Upload an AI4I-format CSV (or compatible sensor data)", type=["csv"])
+try:
+    model, scaler, feature_columns, autoencoder = load_assets()
+except Exception as exc:
+    st.error(f"Could not load model assets: {exc}")
+    st.stop()
+
+with st.sidebar:
+    st.header("Project information")
+    st.markdown("**Benchmark:** UCI AI4I 2020")
+    st.markdown("**Classifier:** Keras MLP")
+    st.markdown("**Optional detector:** Autoencoder")
+    st.markdown("---")
+    st.caption("Illustrative risk bands: Low <30%, Medium 30–70%, High >70%.")
+
+uploaded = st.file_uploader("Upload an AI4I-format CSV", type=["csv"])
 if uploaded is None:
-    st.markdown("""
-    ### Expected input
-    Upload a CSV containing the sensor columns used during training:
-    `Type`, `Air temperature [K]`, `Process temperature [K]`,
-    `Rotational speed [rpm]`, `Torque [Nm]`, and `Tool wear [min]`.
-    """)
+    st.info("Upload a CSV containing the six sensor columns to run equipment-health analysis.")
+    st.markdown("**Required columns**")
+    st.code("\n".join(REQUIRED_COLUMNS))
     st.stop()
 
-df = pd.read_csv(uploaded)
-st.subheader("Uploaded data")
-st.dataframe(df.head(20), use_container_width=True)
+try:
+    df = pd.read_csv(uploaded)
+except Exception as exc:
+    st.error(f"Unable to read the CSV: {exc}")
+    st.stop()
 
-drop_cols = [
-    c for c in ["UDI", "Product ID", "Machine failure", "TWF", "HDF", "PWF", "OSF", "RNF"]
-    if c in df.columns
-]
-features = df.drop(columns=drop_cols, errors="ignore").copy()
-features = pd.get_dummies(
-    features, columns=[c for c in ["Type"] if c in features.columns], drop_first=False
-)
+missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
+if missing:
+    st.error("The uploaded CSV is missing required columns: " + ", ".join(missing))
+    st.stop()
+if df.empty:
+    st.error("The uploaded CSV contains no data rows.")
+    st.stop()
+if not df["Type"].astype(str).isin(["L", "M", "H"]).all():
+    st.error("The Type column must contain only L, M, or H.")
+    st.stop()
+
+features = df.drop(columns=[c for c in DROP_COLUMNS if c in df.columns], errors="ignore").copy()
+features = pd.get_dummies(features, columns=["Type"], drop_first=False)
 features = features.reindex(columns=feature_columns, fill_value=0)
-features = features.apply(pd.to_numeric, errors="coerce").fillna(0)
+features = features.apply(pd.to_numeric, errors="coerce")
+if features.isna().any().any():
+    bad_cols = features.columns[features.isna().any()].tolist()
+    st.error("Missing or non-numeric sensor values found in: " + ", ".join(bad_cols))
+    st.stop()
 
-scaled = scaler.transform(features)
-probabilities = model.predict(scaled, verbose=0).ravel()
+try:
+    scaled = scaler.transform(features)
+    probabilities = model.predict(scaled, verbose=0).reshape(-1)
+except Exception as exc:
+    st.error(f"Prediction failed. Check that the CSV matches the training schema. Details: {exc}")
+    st.stop()
 
 out = df.copy()
 out["failure_probability"] = probabilities
 out["illustrative_risk"] = pd.cut(
-    probabilities,
-    bins=[-0.001, 0.30, 0.70, 1.0],
+    probabilities, bins=[-0.001, 0.30, 0.70, 1.0],
     labels=["Low", "Medium", "High"]
 ).astype(str)
 
-c1, c2, c3 = st.columns(3)
+st.subheader("Equipment risk overview")
+c1, c2, c3, c4 = st.columns(4)
 c1.metric("Records analysed", f"{len(out):,}")
 c2.metric("High illustrative risk", f"{(out['illustrative_risk'] == 'High').sum():,}")
-c3.metric("Mean predicted failure probability", f"{probabilities.mean():.1%}")
+c3.metric("Medium illustrative risk", f"{(out['illustrative_risk'] == 'Medium').sum():,}")
+c4.metric("Mean failure probability", f"{probabilities.mean():.1%}")
 
-st.subheader("Failure-risk distribution")
-fig = px.histogram(out, x="failure_probability", nbins=30, title="Predicted failure probabilities")
-st.plotly_chart(fig, use_container_width=True)
+left, right = st.columns(2)
+with left:
+    st.plotly_chart(px.histogram(out, x="failure_probability", nbins=30,
+                     title="Predicted failure probability distribution"), use_container_width=True)
+with right:
+    risk_counts = out["illustrative_risk"].value_counts().reindex(["Low", "Medium", "High"], fill_value=0)
+    risk_df = risk_counts.rename_axis("Risk band").reset_index(name="Records")
+    st.plotly_chart(px.bar(risk_df, x="Risk band", y="Records",
+                     title="Illustrative risk-band counts"), use_container_width=True)
+
+if autoencoder is not None:
+    try:
+        reconstruction = autoencoder.predict(scaled, verbose=0)
+        anomaly_scores = np.mean(np.square(scaled - reconstruction), axis=1)
+        out["anomaly_score"] = anomaly_scores
+        out["anomaly_flag"] = anomaly_scores > ANOMALY_THRESHOLD
+        st.subheader("Anomaly detection")
+        a1, a2 = st.columns(2)
+        a1.metric("Anomalies flagged", f"{int(out['anomaly_flag'].sum()):,}")
+        a2.metric("Anomaly threshold", f"{ANOMALY_THRESHOLD:.5f}")
+        st.caption("Anomaly flags identify unusual sensor patterns, not confirmed machine failures.")
+        st.plotly_chart(px.histogram(out, x="anomaly_score", nbins=30,
+                         title="Reconstruction-error distribution"), use_container_width=True)
+    except Exception as exc:
+        st.warning(f"Autoencoder analysis was skipped because it failed: {exc}")
+else:
+    st.info("Optional autoencoder artifact not found. Failure-risk classification remains available.")
 
 st.subheader("Highest predicted-risk observations")
-st.dataframe(
-    out.sort_values("failure_probability", ascending=False).head(25),
-    use_container_width=True
-)
-st.download_button(
-    "Download predictions CSV",
-    out.to_csv(index=False).encode("utf-8"),
-    file_name="industrialguard_predictions.csv",
-    mime="text/csv"
-)
+st.dataframe(out.sort_values("failure_probability", ascending=False).head(50),
+             use_container_width=True, hide_index=True)
+st.download_button("Download prediction results", out.to_csv(index=False).encode("utf-8"),
+                   file_name="industrialguard_predictions.csv", mime="text/csv")
+
+with st.expander("Methodology and limitations"):
+    st.markdown(
+        "- MLP estimates machine-failure probability from sensor inputs and machine type.\n"
+        "- Autoencoder flags unusual sensor patterns using reconstruction error.\n"
+        "- Risk bands are illustrative, not calibrated maintenance thresholds.\n"
+        "- Synthetic benchmark results require validation on representative industrial data.\n"
+        "- This prototype does not estimate Remaining Useful Life (RUL)."
+    )
