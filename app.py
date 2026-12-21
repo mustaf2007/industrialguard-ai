@@ -6,7 +6,8 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import streamlit as st
-import tensorflow as tf\n
+import tensorflow as tf
+
 
 st.set_page_config(page_title="IndustrialGuard AI", page_icon="🏭", layout="wide")
 REPOSITORY_DIR = Path(__file__).parent
