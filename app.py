@@ -9,11 +9,18 @@ import streamlit as st
 import tensorflow as tf
 
 st.set_page_config(page_title="IndustrialGuard AI", page_icon="🏭", layout="wide")
-ARTIFACT_DIR = Path(__file__).parent / "artifacts"
-MODEL_PATH = ARTIFACT_DIR / "industrialguard_mlp.keras"
-SCALER_PATH = ARTIFACT_DIR / "feature_scaler.joblib"
-COLUMNS_PATH = ARTIFACT_DIR / "feature_columns.json"
-AUTOENCODER_PATH = ARTIFACT_DIR / "industrialguard_autoencoder.keras"
+REPOSITORY_DIR = Path(__file__).parent
+ARTIFACT_DIR = REPOSITORY_DIR / "artifacts"
+# Support legacy root-level artifacts while the repository transitions to artifacts/.
+def artifact_path(filename):
+    nested = ARTIFACT_DIR / filename
+    root_level = REPOSITORY_DIR / filename
+    return nested if nested.exists() else root_level
+
+MODEL_PATH = artifact_path("industrialguard_mlp.keras")
+SCALER_PATH = artifact_path("feature_scaler.joblib")
+COLUMNS_PATH = artifact_path("feature_columns.json")
+AUTOENCODER_PATH = artifact_path("industrialguard_autoencoder.keras")
 ANOMALY_THRESHOLD = 0.0654196651
 
 REQUIRED_COLUMNS = ["Type", "Air temperature [K]", "Process temperature [K]",
