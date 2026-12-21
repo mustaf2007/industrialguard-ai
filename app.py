@@ -75,20 +75,37 @@ except Exception as exc:
     st.error(f"Unable to read the CSV: {exc}")
     st.stop()
 
-missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
-if missing:
-    st.error("The uploaded CSV is missing required columns: " + ", ".join(missing))
-    st.stop()
 if df.empty:
     st.error("The uploaded CSV contains no data rows.")
     st.stop()
-if not df["Type"].astype(str).isin(["L", "M", "H"]).all():
-    st.error("The Type column must contain only L, M, or H.")
-    st.stop()
 
-features = df.drop(columns=[c for c in DROP_COLUMNS if c in df.columns], errors="ignore").copy()
-features = pd.get_dummies(features, columns=["Type"], drop_first=False)
-features = features.reindex(columns=feature_columns, fill_value=0)
+# Accept either the original AI4I sensor schema or the project's exported
+# preprocessed test_predictions.csv schema.
+if all(c in df.columns for c in feature_columns):
+    # Already one-hot encoded and named exactly as the training features.
+    features = df[feature_columns].copy()
+else:
+    # Normalize common AI4I column names (with or without units).
+    aliases = {
+        "Air temperature": "Air temperature [K]",
+        "Process temperature": "Process temperature [K]",
+        "Rotational speed": "Rotational speed [rpm]",
+        "Torque": "Torque [Nm]",
+        "Tool wear": "Tool wear [min]",
+    }
+    normalized = df.rename(columns={k: v for k, v in aliases.items() if k in df.columns}).copy()
+    missing = [c for c in REQUIRED_COLUMNS if c not in normalized.columns]
+    if missing:
+        st.error("The uploaded CSV must contain either the six raw sensor columns or all eight model feature columns. Missing: " + ", ".join(missing))
+        st.info("Tip: The repository's test_predictions.csv already contains the eight model feature columns and is supported.")
+        st.stop()
+    if not normalized["Type"].astype(str).isin(["L", "M", "H"]).all():
+        st.error("The Type column must contain only L, M, or H.")
+        st.stop()
+    features = normalized.drop(columns=[c for c in DROP_COLUMNS if c in normalized.columns], errors="ignore").copy()
+    features = pd.get_dummies(features, columns=["Type"], drop_first=False)
+    features = features.reindex(columns=feature_columns, fill_value=0)
+
 features = features.apply(pd.to_numeric, errors="coerce")
 if features.isna().any().any():
     bad_cols = features.columns[features.isna().any()].tolist()
